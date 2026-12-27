@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import { expect, test, type OpenApplicationPage } from "./application-test";
+import { type ConsoleMessage, type Page } from "@playwright/test";
 
 type InternalLink = Readonly<{
   index: number;
@@ -15,6 +16,7 @@ function documentTarget(value: string): string {
 
 async function openWithoutRuntimeErrors(
   page: Page,
+  openApplicationPage: OpenApplicationPage,
   target: string,
 ): Promise<void> {
   const runtimeIssues: string[] = [];
@@ -31,7 +33,7 @@ async function openWithoutRuntimeErrors(
   page.on("console", onConsole);
 
   try {
-    const response = await page.goto(target, { waitUntil: "networkidle" });
+    const response = await openApplicationPage(page, target);
     expect(response, "the main document returned a response").not.toBeNull();
     expect(response?.ok(), "the main document response was successful").toBe(
       true,
@@ -86,8 +88,8 @@ async function discoverInternalLinks(page: Page): Promise<InternalLink[]> {
   });
 }
 
-async function discoverContentPaths(page: Page): Promise<string[]> {
-  await openWithoutRuntimeErrors(page, LANDING_PATH);
+async function discoverContentPaths(page: Page, openApplicationPage: OpenApplicationPage): Promise<string[]> {
+  await openWithoutRuntimeErrors(page, openApplicationPage, LANDING_PATH);
   const landingTarget = documentTarget(page.url());
   const links = await discoverInternalLinks(page);
 
@@ -101,12 +103,12 @@ async function discoverContentPaths(page: Page): Promise<string[]> {
 }
 
 test("renders structured content without page or console errors", async ({
-  page,
+  openApplicationPage, page,
 }) => {
-  const paths = await discoverContentPaths(page);
+  const paths = await discoverContentPaths(page, openApplicationPage);
 
   for (const path of paths) {
-    await openWithoutRuntimeErrors(page, path);
+    await openWithoutRuntimeErrors(page, openApplicationPage, path);
     const main = page.getByRole("main");
     const headings = main.getByRole("heading");
     const levelOneHeadings = main.getByRole("heading", { level: 1 });
@@ -123,8 +125,29 @@ test("renders structured content without page or console errors", async ({
   }
 });
 
+test("uses the configured origin and target for every emitted page metadata", async ({ page, openApplicationPage }) => {
+  const origin = new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").origin;
+  const production = process.env.APPLICATION_ENVIRONMENT === "production";
+  for (const path of await discoverContentPaths(page, openApplicationPage)) {
+    await openApplicationPage(page, path);
+    const pathname = new URL(page.url()).pathname;
+    const canonical = page.locator('link[rel="canonical"]');
+    await expect(canonical).toHaveCount(1);
+    await expect.poll(async () => {
+      const href = await canonical.getAttribute("href");
+      try { return href === null ? null : new URL(href).href; } catch { return null; }
+    }).toBe(new URL(pathname, origin).href);
+    for (const href of await page.locator('link[rel="alternate"][hreflang]').evaluateAll(elements => elements.map(element => element.getAttribute("href")))) {
+      expect(new URL(href!).origin).toBe(origin);
+    }
+    const robots = await page.locator('meta[name="robots"]').evaluateAll(elements => elements.map(element => element.getAttribute("content")).join(","));
+    if (production) expect(robots ?? "").not.toContain("noindex");
+    else { expect(robots).toContain("noindex"); expect(robots).toContain("nofollow"); }
+  }
+});
+
 test("sends a synthetic browser error through the same-origin route", async ({
-  page,
+  openApplicationPage, page,
 }) => {
   const errorReports: Record<string, unknown>[] = [];
   await page.route("**/api/observability", async (route) => {
@@ -143,7 +166,7 @@ test("sends a synthetic browser error through the same-origin route", async ({
     }
     await route.fulfill({ status: 202, body: "" });
   });
-  await openWithoutRuntimeErrors(page, LANDING_PATH);
+  await openWithoutRuntimeErrors(page, openApplicationPage, LANDING_PATH);
 
   await page.evaluate(() => {
     const error = new Error("synthetic browser failure");
@@ -221,15 +244,15 @@ test("sends a synthetic browser error through the same-origin route", async ({
   );
 });
 
-test("follows internal navigation when it is present", async ({ page }) => {
-  await openWithoutRuntimeErrors(page, LANDING_PATH);
+test("follows internal navigation when it is present", async ({ openApplicationPage, page }) => {
+  await openWithoutRuntimeErrors(page, openApplicationPage, LANDING_PATH);
   const landingTarget = documentTarget(page.url());
   const links = (await discoverInternalLinks(page)).filter(
     ({ target }) => target !== landingTarget,
   );
 
   for (const { index, target } of links) {
-    await openWithoutRuntimeErrors(page, LANDING_PATH);
+    await openWithoutRuntimeErrors(page, openApplicationPage, LANDING_PATH);
     await page.locator("a[href]").nth(index).click();
     await expect(page).toHaveURL(
       (url) => `${url.pathname}${url.search}${url.hash}` === target,
@@ -239,12 +262,12 @@ test("follows internal navigation when it is present", async ({ page }) => {
 });
 
 test("has no detected axe violations in the selected rule set", async ({
-  page,
+  openApplicationPage, page,
 }) => {
-  const paths = await discoverContentPaths(page);
+  const paths = await discoverContentPaths(page, openApplicationPage);
 
   for (const path of paths) {
-    await openWithoutRuntimeErrors(page, path);
+    await openWithoutRuntimeErrors(page, openApplicationPage, path);
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
@@ -254,12 +277,12 @@ test("has no detected axe violations in the selected rule set", async ({
 });
 
 test("provides keyboard focus with a computed visible indicator", async ({
-  page,
+  openApplicationPage, page,
 }) => {
-  const paths = await discoverContentPaths(page);
+  const paths = await discoverContentPaths(page, openApplicationPage);
 
   for (const path of paths) {
-    await openWithoutRuntimeErrors(page, path);
+    await openWithoutRuntimeErrors(page, openApplicationPage, path);
     await page.keyboard.press("Tab");
 
     const focused = page.locator(":focus");
@@ -352,12 +375,12 @@ test("provides keyboard focus with a computed visible indicator", async ({
   }
 });
 
-test("reflows without document overflow at 320 CSS pixels", async ({ page }) => {
+test("reflows without document overflow at 320 CSS pixels", async ({ openApplicationPage, page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  const paths = await discoverContentPaths(page);
+  const paths = await discoverContentPaths(page, openApplicationPage);
 
   for (const path of paths) {
-    await openWithoutRuntimeErrors(page, path);
+    await openWithoutRuntimeErrors(page, openApplicationPage, path);
     const overflows = await page.evaluate(
       () =>
         document.documentElement.scrollWidth >
@@ -369,13 +392,13 @@ test("reflows without document overflow at 320 CSS pixels", async ({ page }) => 
 });
 
 test("honours reduced motion without material animation or transition", async ({
-  page,
+  openApplicationPage, page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const paths = await discoverContentPaths(page);
+  const paths = await discoverContentPaths(page, openApplicationPage);
 
   for (const path of paths) {
-    await openWithoutRuntimeErrors(page, path);
+    await openWithoutRuntimeErrors(page, openApplicationPage, path);
     expect(
       await page.evaluate(() =>
         window.matchMedia("(prefers-reduced-motion: reduce)").matches,

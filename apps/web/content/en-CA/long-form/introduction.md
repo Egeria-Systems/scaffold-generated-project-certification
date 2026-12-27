@@ -1,5 +1,5 @@
 ---
-title: "Acme Generated Project"
-summary: A focused introduction.
+title: "Boundary Example"
+summary: A website introduction.
 ---
-A concise overview of selected work and the approach behind it.
+An introduction to this website and the work it presents.

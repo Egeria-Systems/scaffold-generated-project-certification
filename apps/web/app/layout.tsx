@@ -1,26 +1,28 @@
+import { createDocumentMetadata } from "../src/configuration/document-metadata";
+import { readCompiledSiteOrigin } from "../src/configuration/site-origin";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 
-import {
-  readContentConfiguration,
-  readSiteContent,
-} from "../src/content/read-content";
+import { isLocale } from "../src/i18n/locale";
 import { WebVitalsReporter } from "../src/infrastructure/observability/web-vitals-reporter";
 import "./globals.css";
 
-const { metadata: contentMetadata } = readSiteContent();
-const { defaultLocale } = readContentConfiguration();
-
 export const metadata: Metadata = {
-  title: contentMetadata.title,
-  description: contentMetadata.description,
+  ...createDocumentMetadata(readCompiledSiteOrigin(), process.env.NEXT_PUBLIC_APPLICATION_ENVIRONMENT),
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
+  const requestHeaders = await headers();
+  const requestedLocale = requestHeaders.get("x-egeria-locale");
+  const locale = requestedLocale !== null && isLocale(requestedLocale)
+    ? requestedLocale
+    : "en-CA";
+
   return (
-    <html lang={defaultLocale}>
+    <html lang={locale}>
       <body>
         {children}
         <WebVitalsReporter />

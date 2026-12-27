@@ -4,6 +4,8 @@ import {
   dispatchOperationalErrorReport,
   dispatchOperationalEvent,
   normalizeErrorCategory,
+  reconstructOperationalErrorReport,
+  type DiagnosticSink,
   type DispatchResult,
   type ErrorCaptureContext,
   type OperationalAttributeValue,
@@ -292,6 +294,7 @@ async function requestBetterStack(input: Readonly<{
     headers: input.headers,
     body: input.body,
     signal: AbortSignal.timeout(input.timeoutMilliseconds),
+    redirect: "manual",
   });
   return Object.freeze({ status: response.status });
 }
@@ -301,6 +304,25 @@ function createStructuredSink(): OperationalSink {
     identifier: "cloudflare-workers-logs",
     write: (record) => console.info(record),
   });
+}
+
+function createReportingSinks(runtime: ObservabilityRuntimeContext): Readonly<{
+  structured: OperationalSink;
+  operational?: OperationalSink;
+  diagnostic?: DiagnosticSink;
+}> {
+  const structured = createStructuredSink();
+  if (runtime.ingestingHost === "" && runtime.sourceToken === "") return { structured };
+  const configuration = {
+    ingestingHost: runtime.ingestingHost,
+    sourceToken: runtime.sourceToken,
+    request: requestBetterStack,
+    timeoutMilliseconds: 5_000,
+  };
+  const operational = createBetterStackSink(configuration);
+  const diagnostic = createBetterStackDiagnosticSink(configuration);
+  if (!operational.ok || !diagnostic.ok) throw new Error("BETTER_STACK_CONFIGURATION_INVALID");
+  return { structured, operational: operational.value, diagnostic: diagnostic.value };
 }
 
 function createEventContext(
@@ -316,6 +338,7 @@ function createEventContext(
       : { correlationId: normalizedCorrelationId }),
     ...(releaseId === undefined ? {} : { releaseId }),
     service: "web",
+    environment: runtime.applicationEnvironment,
   });
 }
 
@@ -380,13 +403,8 @@ async function dispatchErrorReport(
   runtime: ObservabilityRuntimeContext,
   report: OperationalErrorReport,
 ): Promise<void> {
-  const structuredSink = createStructuredSink();
-  const diagnosticSink = createBetterStackDiagnosticSink({
-    ingestingHost: runtime.ingestingHost,
-    sourceToken: runtime.sourceToken,
-    request: requestBetterStack,
-    timeoutMilliseconds: 5_000,
-  });
+  const sinks = createReportingSinks(runtime);
+  const structuredSink = sinks.structured;
   let deliveryFailureReported = false;
   const reportFailureOnce = async (
     result: Extract<DispatchResult, { status: "failed" }>,
@@ -398,7 +416,7 @@ async function dispatchErrorReport(
   const delivery = (async (): Promise<void> => {
     const results = await dispatchOperationalErrorReport(report, {
       operationalSinks: [structuredSink],
-      diagnosticSinks: diagnosticSink.ok ? [diagnosticSink.value] : [],
+      diagnosticSinks: sinks.diagnostic === undefined ? [] : [sinks.diagnostic],
     });
     const diagnosticFailure = results.find(
       (result): result is Extract<DispatchResult, { status: "failed" }> =>
@@ -449,14 +467,8 @@ async function reportOperationalInput(
     );
     if (!event.ok) return;
 
-    const sinks: OperationalSink[] = [createStructuredSink()];
-    const betterStack = createBetterStackSink({
-      ingestingHost: runtime.ingestingHost,
-      sourceToken: runtime.sourceToken,
-      request: requestBetterStack,
-      timeoutMilliseconds: 5_000,
-    });
-    if (betterStack.ok) sinks.push(betterStack.value);
+    const selected = createReportingSinks(runtime);
+    const sinks = [selected.structured, ...(selected.operational === undefined ? [] : [selected.operational])];
 
     const delivery = dispatchOperationalEvent(event.value, sinks).then(
       () => undefined,
@@ -522,7 +534,12 @@ export async function reportBrowserErrorReport(
 ): Promise<void> {
   try {
     const runtime = await readObservabilityRuntimeContext();
-    await dispatchErrorReport(runtime, report);
+    const labeled = reconstructOperationalErrorReport({
+      ...report,
+      event: { ...report.event, context: { ...report.event.context, environment: runtime.applicationEnvironment } },
+    });
+    if (!labeled.ok) return;
+    await dispatchErrorReport(runtime, labeled.value);
   } catch {
     // Error reporting must never become an application failure.
   }

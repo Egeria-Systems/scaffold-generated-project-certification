@@ -1,17 +1,22 @@
 builderCompatibility: 0.0.0
 capabilitySettings: {}
 ejectedAreas: []
-originProfile: portfolio
+originProfile: app
 platformAdapter: cloudflare-workers
 project:
   defaultLocale: en-CA
-  displayName: Acme Generated Project
-  name: acme-generated-project
-recipeVersion: 0.9.0
-schemaVersion: 1.0.0
+  displayName: Boundary Example
+  name: boundary-example
+recipeVersion: 0.3.0
+schemaVersion: 2.0.0
 selectedCapabilities:
   - standards
+  - deployment-cloudflare
   - content-files
   - section-composition
-  - deployment-cloudflare
   - observability
+  - app-foundation
+  - site-routing
+  - multilingual
+  - application-persistence
+  - transactional-email-resend

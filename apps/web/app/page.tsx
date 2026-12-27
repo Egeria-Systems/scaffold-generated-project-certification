@@ -1,11 +1,12 @@
 import { readSiteContent } from "../src/content/read-content";
-import { ContentPage } from "../src/presentation/content-page";
+import { SitePage } from "../src/routing/site-page";
 
 export default function Home() {
   const content = readSiteContent();
 
   return (
-    <ContentPage
+    <SitePage
+      currentPath="/"
       sections={content.home.sections}
       navigation={content.navigation}
       skipToContent={content.accessibility.skipToContent}
