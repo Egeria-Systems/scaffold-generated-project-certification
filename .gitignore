@@ -13,3 +13,5 @@ test-results/
 .idea/
 .vscode/
 *.tsbuildinfo
+.dev.vars*
+!.dev.vars.example

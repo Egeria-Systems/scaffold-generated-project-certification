@@ -1,5 +1,5 @@
 {
-  "name": "acme-generated-project",
+  "name": "boundary-example",
   "version": "0.0.0",
   "private": true,
   "scripts": {
@@ -18,9 +18,9 @@
   },
   "engines": {
     "node": "22.23.2",
-    "pnpm": "11.20.0"
+    "pnpm": "11.28.1"
   },
-  "packageManager": "pnpm@11.20.0",
+  "packageManager": "pnpm@11.28.1",
   "volta": {
     "node": "22.23.2"
   }

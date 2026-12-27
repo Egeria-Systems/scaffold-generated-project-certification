@@ -1,13 +1,9 @@
 import { createBrowserQualityConfig } from "./playwright.config.shared";
+import { guardedDevelopmentMode, guardedDevelopmentOrigin, guardedDevelopmentServer } from "./scripts/browser-development-server";
 
-const baseURL = "http://127.0.0.1:3100";
+const developmentConfig = {
+  ...createBrowserQualityConfig({ baseURL: guardedDevelopmentOrigin, webServer: guardedDevelopmentServer }),
+  metadata: { applicationTransport: guardedDevelopmentMode },
+};
 
-export default createBrowserQualityConfig({
-  baseURL,
-  webServer: {
-    command: "pnpm run dev --hostname 127.0.0.1 --port 3100",
-    url: baseURL,
-    reuseExistingServer: false,
-    timeout: 180_000,
-  },
-});
+export default developmentConfig;

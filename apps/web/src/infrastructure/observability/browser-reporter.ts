@@ -13,6 +13,8 @@ import {
   type BrowserErrorEnvelope,
 } from "@egeria-systems/observability/browser";
 
+import { readCompiledApplicationEnvironment } from "../../configuration/application-environment";
+
 type WebVitalInput = Readonly<{
   name: string;
   value: number;
@@ -42,11 +44,34 @@ function createEventContext() {
   return Object.freeze({ eventId: crypto.randomUUID(), service: "web" });
 }
 
-function sendEnvelope(envelope: BrowserEnvelope | BrowserErrorEnvelope) {
-  return fetch("/api/observability", {
+async function sendEnvelope(envelope: BrowserEnvelope | BrowserErrorEnvelope) {
+  if (typeof window === "undefined") return false;
+  const origin = window.location.origin;
+  const compiled = readCompiledApplicationEnvironment();
+  const site = process.env.NEXT_PUBLIC_SITE_URL;
+  let credentials: RequestCredentials = "omit";
+  if (compiled.ok && compiled.value === "staging" && typeof site === "string" && site.trim() === site) {
+    try {
+      const configured = new URL(site);
+      const hostname = configured.hostname.replace(/\.$/u, "");
+      const local = hostname === "localhost" || hostname.endsWith(".localhost") ||
+        hostname === "0.0.0.0" || hostname.startsWith("127.") ||
+        ["[::]", "[::1]"].includes(hostname) || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]+\]$/u.test(hostname);
+      if (configured.protocol === "https:" && !local && configured.origin === origin &&
+        configured.username === "" && configured.password === "" && configured.pathname === "/" &&
+        !site.includes("?") && !site.includes("#")) {
+        credentials = "same-origin";
+      }
+    } catch {
+      // Invalid optional origin configuration never enables credentials.
+    }
+  }
+  return fetch(`${origin}/api/observability`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    credentials: "omit",
+    credentials,
+    mode: "same-origin",
+    redirect: "error",
     referrerPolicy: "no-referrer",
     keepalive: true,
     body: JSON.stringify(envelope),

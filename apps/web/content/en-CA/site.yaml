@@ -1,6 +1,6 @@
 metadata:
-  title: "Acme Generated Project"
-  description: A focused portfolio.
+  title: "Boundary Example"
+  description: A multi-page public website.
 accessibility:
   skipToContent: Skip to content
 home:
@@ -10,32 +10,28 @@ home:
       variant: default
       enabled: true
       content:
-        heading: "Acme Generated Project"
-        summary: A concise introduction to selected work.
-    - id: approach
+        heading: "Boundary Example"
+        summary: A clear starting point for this website.
+    - id: welcome
       type: text
       variant: default
       enabled: true
       content:
-        heading: Approach
-        body: Thoughtful work begins with clear goals and practical decisions.
-    - id: selected-work
-      type: project-list
-      variant: default
-      enabled: true
-      content:
-        heading: Selected work
-        projects:
-          - title: Example project
-            summary: A representative project demonstrating focused delivery.
-            href: https://example.com/work/example-project
+        heading: Welcome
+        body: Explore the work, background, and ways to connect.
     - id: contact
       type: call-to-action
       variant: default
       enabled: true
       content:
-        heading: Start a conversation
-        summary: Share the goals and constraints shaping your next project.
+        heading: Get in touch
+        summary: Start a conversation about your next project.
         label: Send an email
         href: mailto:hello@example.com
-navigation: []
+navigation:
+  - href: /
+    label: Home
+  - href: /about
+    label: About
+  - href: /work/featured
+    label: Work
